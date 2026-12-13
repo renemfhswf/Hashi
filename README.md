@@ -93,7 +93,8 @@ Die Seite [`puzzlebook.html`](puzzlebook.html) erzeugt ein ganzes Heft:
 * **Heft-Code**: Beim Erzeugen vergibt das Heft automatisch einen Code,
   z. B. `K4F9-2QXZ.0A0C0500SR`. Er enthält Seed, die Anzahl je Stufe,
   Lösungsseiten und Regelseite. Wer ihn unter *Vorhandenes Heft laden*
-  eingibt, erhält exakt dasselbe Heft. Der Link tut dasselbe.
+  eingibt, erhält exakt dasselbe Heft. Der Link tut dasselbe. Auf der
+  letzten Heftseite steht der Code zusätzlich als Fusszeile.
 * Unter jedem Rätsel stehen **Nummer und gemessener Schwierigkeitsgrad**.
   Die Nummer läuft durchlaufend über das ganze Heft (1, 2, 3 …) und passt
   zur gleich nummerierten Lösungsseite.

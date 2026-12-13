@@ -362,6 +362,44 @@ test('Ein Link ohne Lösungen reproduziert das Heft ohne Lösungsseiten', async 
   assert.match(window.location.hash, /sol=0/);
 });
 
+test('Der Heft-Code steht auch auf einer leeren letzten Seite', async () => {
+  const { document } = await mount('#seed=ABCD-EFGH&d=easy&n=1&sol=0&rules=0');
+  const expected = code('ABCD-EFGH', counts(1), false, false);
+
+  const generateBtn = document.getElementById('generateBtn');
+  generateBtn.click();
+  await waitFor(() => !generateBtn.disabled);
+
+  // Titel + Rätsel = zwei Seiten, aufgefüllt auf vier: Seite 4 ist leer.
+  const footers = document.getElementById('sheets').querySelectorAll('.seite__code');
+  assert.equal(footers.length, 1);
+  assert.equal(footers[0].textContent, `Heft-Code: ${expected}`);
+  assert.equal(
+    footers[0].parentNode.classList.contains('seite--leer'),
+    true,
+    'der Code steht nicht auf der letzten (leeren) Seite',
+  );
+});
+
+test('Der Heft-Code steht als Fusszeile auf der letzten Inhaltsseite', async () => {
+  const { document } = await mount('#seed=ABCD-EFGH&d=easy&n=2&sol=0&rules=1');
+  const expected = code('ABCD-EFGH', counts(2), false, true);
+
+  const generateBtn = document.getElementById('generateBtn');
+  generateBtn.click();
+  await waitFor(() => !generateBtn.disabled);
+
+  // Titel + Regeln + zwei Rätsel ergeben genau vier Seiten.
+  const footers = document.getElementById('sheets').querySelectorAll('.seite__code');
+  assert.equal(footers.length, 1);
+  assert.equal(footers[0].textContent, `Heft-Code: ${expected}`);
+
+  const letzte = footers[0].parentNode;
+  assert.equal(letzte.querySelector('.seite__nr').textContent, 'S. 4');
+  assert.equal(letzte.querySelectorAll('.mini').length, 1);
+  assert.equal(letzte.classList.contains('seite--leer'), false);
+});
+
 test('Lösungen und Regeln lassen sich abwählen und wieder anhängen', async () => {
   const { document } = await mount('#seed=ABCD-EFGH&d=easy&n=1');
 

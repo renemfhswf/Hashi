@@ -157,6 +157,22 @@
   color: #c3c9d4;
 }
 
+/* Heft-Code als Fusszeile der letzten Heftseite. */
+.seite__code {
+  position: absolute;
+  right: 6mm;
+  bottom: 2.2mm;
+  left: 6mm;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 6pt;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  text-align: center;
+  color: #6b7280;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* ------------------------------------------------------ Titel und Regeln */
 
 .seite--cover {
