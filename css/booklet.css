@@ -50,6 +50,36 @@
   cursor: pointer;
 }
 
+/* Rätselzahlen je Schwierigkeitsstufe */
+.level-counts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.level-count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.level-count__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.level-count__input {
+  width: 62px;
+  flex: none;
+  text-align: right;
+}
+
 /* ------------------------------------------------------------- Druckbogen */
 
 .sheets {
@@ -125,6 +155,100 @@
   font-size: 8px;
   letter-spacing: 0.08em;
   color: #c3c9d4;
+}
+
+/* ------------------------------------------------------ Titel und Regeln */
+
+.seite--cover {
+  padding: 12mm 10mm;
+}
+
+.seite--regeln {
+  padding: 12mm 10mm;
+}
+
+.cover {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  text-align: center;
+}
+
+.cover__kicker {
+  margin: 0;
+  font-size: 9pt;
+  font-weight: 700;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.cover__title {
+  margin: 3mm 0 2mm;
+  font-size: 30pt;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  color: #111;
+}
+
+.cover__sub {
+  margin: 0;
+  font-size: 10.5pt;
+  line-height: 1.4;
+  color: #475569;
+}
+
+.cover__drawing {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  margin-top: 8mm;
+  align-items: center;
+  justify-content: center;
+  border: 0.35mm dashed #94a3b8;
+  border-radius: 4mm;
+}
+
+.cover__hint {
+  font-size: 8pt;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+.regeln {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.regeln__title {
+  margin: 0 0 5mm;
+  font-size: 20pt;
+  letter-spacing: -0.01em;
+  color: #111;
+}
+
+.regeln__list {
+  margin: 0;
+  padding-left: 5mm;
+  display: flex;
+  flex-direction: column;
+  gap: 3.2mm;
+  font-size: 11pt;
+  line-height: 1.45;
+  color: #1f2937;
+}
+
+.regeln__tip {
+  margin: auto 0 0;
+  padding-top: 6mm;
+  font-size: 9.5pt;
+  line-height: 1.45;
+  color: #475569;
 }
 
 .seite__grid {
@@ -381,6 +505,11 @@
 
   .seite__nr,
   .seite__leer {
+    display: none;
+  }
+
+  /* Die Zeichenfläche bleibt frei – der Hinweis ist nur für den Bildschirm. */
+  .cover__hint {
     display: none;
   }
 }

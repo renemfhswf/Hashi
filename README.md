@@ -68,30 +68,39 @@ Die Seite [`puzzlebook.html`](puzzlebook.html) erzeugt ein ganzes Heft:
   wenn die Einstellungen veraltet sind. Vor dem Erzeugen muss **kein Code
   eingegeben** werden.
 * **Ein Rätsel pro Seite**: Jede Heftseite ist DIN A5 gross – das Rätsel
-  füllt sie fast aus und bleibt dadurch auch im Druck gut lesbar.
-* **Inseln pro Rätsel** ergeben sich automatisch aus der Schwierigkeit –
+  füllt sie fast aus und bleibt dadurch auch im Druck gut lesbar. Die Inseln
+  sind gross und die Konturen dünn, damit die Zahlen auf Papier klar
+  hervortreten.
+* **Gemischte Schwierigkeiten**: Für jede Stufe lässt sich eine eigene
+  Anzahl eintragen – z. B. 10 leicht, 12 mittel und 5 schwer. Die Rätsel
+  stehen im Heft in der Reihenfolge leicht → mittel → schwer → experte.
+* **Inseln pro Rätsel** ergeben sich automatisch aus der jeweiligen Stufe –
   gewählt wird jeweils die größtmögliche Anzahl, die den
   Schwierigkeitsgrad auf einer A5-Seite noch erfüllt (rund 30 / 46 / 65 / 100).
-* **Schwierigkeit als Zielvorgabe**: Der Generator sucht ein Raster, auf dem
-  das Rätsel *gemessen* in die gewählte Stufe fällt. Unter jedem Rätsel steht
-  die gemessene Stufe.
-* **Bis zu 100 Rätsel** pro Heft (frei wählbar, oder über die Presets
-  8/20/50/100). Die Erzeugung läuft in Etappen, damit die Seite bedienbar
-  bleibt. Ein Heft mit 100 Rätseln zu 100 Inseln braucht rund **2 Minuten**.
+* **Schwierigkeit als Zielvorgabe**: Der Generator sucht je Stufe ein Raster,
+  auf dem das Rätsel *gemessen* in die gewählte Stufe fällt. Unter jedem
+  Rätsel steht die gemessene Stufe.
+* **Bis zu 100 Rätsel** pro Heft (Summe über alle Stufen). Die Erzeugung
+  läuft in Etappen, damit die Seite bedienbar bleibt. Ein Heft mit 100
+  Rätseln zu 100 Inseln braucht rund **2 Minuten**.
+* **Titelseite**: Jedes Heft beginnt mit einer Titelseite „Brücken-Rätsel"
+  und einer freien Fläche für ein handgezeichnetes Bild.
+* **Optionale Regelseite** direkt nach dem Titel.
 * **Optionale Lösungsseiten** am Ende des Hefts.
 * **Einheitliche Optik**: Die Rätsel werden in echten Millimetern gezeichnet.
   Inseln, Zahlen und Brücken sind dadurch auf **jeder Seite gleich gross** –
   unabhängig von der Grösse des Rasters.
 * **Heft-Code**: Beim Erzeugen vergibt das Heft automatisch einen Code,
-  z. B. `K4F9-2QXZ.M08S`. Er enthält Seed, Schwierigkeit, Anzahl und
-  Lösungsseiten. Wer ihn unter *Vorhandenes Heft laden* eingibt, erhält
-  exakt dasselbe Heft. Der Link tut dasselbe.
+  z. B. `K4F9-2QXZ.0A0C0500SR`. Er enthält Seed, die Anzahl je Stufe,
+  Lösungsseiten und Regelseite. Wer ihn unter *Vorhandenes Heft laden*
+  eingibt, erhält exakt dasselbe Heft. Der Link tut dasselbe.
 * Unter jedem Rätsel stehen **Nummer und gemessener Schwierigkeitsgrad**.
   Die Nummer läuft durchlaufend über das ganze Heft (1, 2, 3 …) und passt
   zur gleich nummerierten Lösungsseite.
 
-Alte Links mit `#seed=…&d=…&n=…` funktionieren weiterhin; der Code wird
-beim Erzeugen daraus neu gebildet.
+Alte Links mit `#seed=…&d=…&n=…` und alte Codes mit nur einer Stufe
+(`K4F9-2QXZ.M08S`) funktionieren weiterhin; der Code wird beim Erzeugen
+daraus neu gebildet.
 
 ### Vom A4-Bogen zum A5-Heft
 
@@ -624,8 +633,9 @@ Seed und die Schwierigkeit kennt, kann das exakt gleiche Rätsel laden –
 oder den Link aus dem Browser kopieren (`#seed=…&d=…`).
 
 Für das Rätselheft steht der automatisch vergebene **Heft-Code** im
-Bedienfeld. Er enthält Seed, Schwierigkeit, Anzahl und Lösungsseiten; über
-*Vorhandenes Heft laden* lässt sich damit dasselbe Heft wieder erzeugen.
+Bedienfeld. Er enthält Seed, die Anzahl je Schwierigkeitsstufe, Lösungsseiten
+und Regelseite; über *Vorhandenes Heft laden* lässt sich damit dasselbe Heft
+wieder erzeugen.
 
 **Technik:** Reines JavaScript mit ES-Modulen, Canvas-Frontend, keine
 Laufzeit-Abhängigkeiten. `npm test` nutzt den in Node eingebauten

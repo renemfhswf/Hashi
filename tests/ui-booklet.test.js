@@ -22,6 +22,23 @@ const mount = (hash = '#d=easy&n=1') =>
 
 const info = (doc) => doc.getElementById('bookletInfo');
 const codeValue = (doc) => doc.getElementById('codeInput').value;
+const counts = (easy = 0, medium = 0, hard = 0, expert = 0) => ({
+  easy,
+  medium,
+  hard,
+  expert,
+});
+const code = (seed, c, withSolutions = true, withRules = true) =>
+  makeBookletCode({ seed, counts: c, withSolutions, withRules });
+
+/** Setzt ein Zählfeld und löst das erwartete change-Ereignis aus. */
+function setCount(doc, level, value) {
+  const input = doc.querySelector(`#levelCounts input[data-level="${level}"]`);
+  assert.ok(input, `kein Eingabefeld für ${level}`);
+  input.value = String(value);
+  input.dispatchEvent(makeEvent('change', input));
+  return input;
+}
 
 /** Wartet, bis `check()` wahr wird (die Erzeugung läuft in mehreren Schritten). */
 async function waitFor(check, timeout = 120000) {
@@ -41,24 +58,31 @@ test('Beim Start ist die Vorschau leer – es wird nichts erzeugt', async () => 
   assert.equal(info(document).textContent, 'Bereit – bitte „Heft erzeugen" klicken.');
   assert.equal(document.getElementById('generateBtn').disabled, false);
 
-  // Einstellungen aus dem Link sind übernommen.
-  assert.equal(document.getElementById('countInput').value, '1');
+  // Einstellungen aus dem Link sind übernommen: ein leichtes Rätsel.
   assert.equal(
-    document.getElementById('difficulty').querySelector('button[aria-pressed="true"]')?.dataset.level,
-    'easy',
+    document.querySelector('#levelCounts input[data-level="easy"]').value,
+    '1',
   );
+  assert.equal(document.getElementById('countTotal').textContent, 'Gesamt: 1 Rätsel');
 
   // Vor der Erzeugung gibt es noch keinen Heft-Code – auch nicht in der Adresse.
   const codeInput = document.getElementById('codeInput');
   assert.equal(codeInput.value, '');
   assert.equal(codeInput.hasAttribute('readonly'), true);
   assert.equal(window.location.hash.includes('seed='), false, 'die Adresse enthält schon einen Seed');
+  assert.match(window.location.hash, /(^#|&)e=1(&|$)/);
   assert.equal(document.getElementById('copyCodeBtn').disabled, true);
   assert.equal(document.getElementById('copyBtn').disabled, true);
   assert.equal(document.getElementById('printBtn').disabled, true, 'Drucken ist vor der Erzeugung aktiv');
 
-  // Die frühere Auswahl «Rätsel pro Seite» gibt es nicht mehr.
+  // Titel und Regeln sind standardmässig aktiv.
+  assert.equal(document.getElementById('withRules').checked, true);
+  assert.equal(document.getElementById('withSolutions').checked, true);
+
+  // Die früheren Auswahlfelder gibt es nicht mehr.
   assert.equal(document.getElementById('perPage'), null, 'die Auswahl «Rätsel pro Seite» ist noch da');
+  assert.equal(document.getElementById('difficulty'), null, 'die alte Stufen-Auswahl ist noch da');
+  assert.equal(document.getElementById('countInput'), null, 'das alte Anzahl-Feld ist noch da');
 
   // Der Textblock «Inseln pro Rätsel» ist für die Bedienung nicht nötig.
   assert.equal(document.getElementById('islandsInfo'), null, 'der Textblock «Inseln pro Rätsel» ist noch da');
@@ -69,73 +93,66 @@ test('Jeder Knopf der Heftseite hat einen Klick-Handler', async () => {
   const { document } = await mount();
 
   const buttons = document.body.querySelectorAll('button');
-  // 4 Stufen + 4 Anzahl + Heft + Druck + Code + Link + Laden
-  assert.equal(buttons.length, 13, `unerwartete Knopfzahl: ${buttons.length}`);
+  // Heft + Druck + Code + Link + Laden
+  assert.equal(buttons.length, 5, `unerwartete Knopfzahl: ${buttons.length}`);
 
   for (const button of buttons) {
-    const name = button.id || button.textContent.trim() || button.dataset.level || '?';
+    const name = button.id || button.textContent.trim() || '?';
     assert.equal(button.hasListener('click'), true, `Knopf "${name}" hat keinen Klick-Handler`);
   }
 });
 
-test('Die Stufen-Knöpfe stehen in der Knopfleiste und wählen nur aus', async () => {
+test('Je Schwierigkeitsstufe lässt sich eine Anzahl eintragen', async () => {
   const { document, window } = await mount();
 
-  const picker = document.getElementById('difficulty');
-  const buttons = picker.querySelectorAll('button');
+  const picker = document.getElementById('levelCounts');
+  const inputs = picker.querySelectorAll('input[data-level]');
   assert.deepEqual(
-    buttons.map((button) => button.dataset.level),
+    inputs.map((input) => input.dataset.level),
     ['easy', 'medium', 'hard', 'expert'],
   );
 
-  const hard = buttons.find((button) => button.dataset.level === 'hard');
-  hard.click();
+  setCount(document, 'easy', 12);
+  setCount(document, 'medium', 8);
+  setCount(document, 'hard', 5);
 
-  assert.equal(hard.getAttribute('aria-pressed'), 'true');
-  assert.equal(
-    buttons.filter((button) => button.getAttribute('aria-pressed') === 'true').length,
-    1,
-    'es sind mehrere Stufen gleichzeitig ausgewählt',
-  );
-  assert.match(window.location.hash, /(^#|&)d=hard(&|$)/);
+  assert.equal(document.getElementById('countTotal').textContent, 'Gesamt: 25 Rätsel');
+  assert.match(window.location.hash, /(^#|&)e=12(&|$)/);
+  assert.match(window.location.hash, /(^#|&)m=8(&|$)/);
+  assert.match(window.location.hash, /(^#|&)h=5(&|$)/);
 
-  // Nur Auswahl: es wird bewusst noch kein Heft erzeugt.
+  // Nur Einstellungen: es wird bewusst noch kein Heft erzeugt.
   assert.equal(document.getElementById('sheets').querySelectorAll('.bogen').length, 0);
   assert.equal(document.getElementById('generateBtn').disabled, false);
 });
 
-test('«Anzahl Rätsel» stellt den Wert ein', async () => {
-  const { document, window } = await mount();
+test('Die Anzahl wird begrenzt und die Gesamtzahl bleibt bei höchstens 100', async () => {
+  const { document, window } = await mount('#');
 
-  const count = document.getElementById('count').querySelectorAll('button');
-  count.find((button) => button.dataset.count === '20').click();
-  assert.equal(document.getElementById('countInput').value, '20');
-  assert.equal(count.find((button) => button.dataset.count === '20').getAttribute('aria-pressed'), 'true');
-  assert.match(window.location.hash, /(^#|&)n=20(&|$)/);
-  assert.equal(document.getElementById('sheets').querySelectorAll('.bogen').length, 0);
-});
+  // Standard: 8 mittlere Rätsel.
+  assert.equal(
+    document.querySelector('#levelCounts input[data-level="medium"]').value,
+    '8',
+  );
 
-test('Die Anzahl kann auch von Hand eingetippt werden (mit Grenzen)', async () => {
-  const { document, window } = await mount();
+  setCount(document, 'medium', 0);
+  const easy = setCount(document, 'easy', 5000);
+  assert.equal(easy.value, '100', 'die Obergrenze wird nicht eingehalten');
+  assert.equal(document.getElementById('countTotal').textContent, 'Gesamt: 100 Rätsel');
 
-  const input = document.getElementById('countInput');
-  input.value = '7';
-  input.dispatchEvent(makeEvent('change', input));
-  assert.equal(input.value, '7');
-  assert.match(window.location.hash, /(^#|&)n=7(&|$)/);
+  // Mehr geht nicht mehr – die übrigen Stufen bleiben bei 0.
+  const medium = setCount(document, 'medium', 5);
+  assert.equal(medium.value, '0', 'die Gesamtzahl überschreitet 100');
 
-  input.value = '5000';
-  input.dispatchEvent(makeEvent('change', input));
-  assert.equal(input.value, '100', 'die Obergrenze wird nicht eingehalten');
-
-  input.value = '0';
-  input.dispatchEvent(makeEvent('change', input));
-  assert.equal(input.value, '1', 'die Untergrenze wird nicht eingehalten');
+  setCount(document, 'easy', 0);
+  const negative = setCount(document, 'medium', -7);
+  assert.equal(negative.value, '0', 'negative Werte werden nicht abgefangen');
+  assert.match(window.location.hash, /(^#|&)e=0(&|$)/, 'der leere Zustand geht in der Adresse verloren');
 });
 
 test('Ein Link mit Heft-Code wird übernommen', async () => {
   const { document, window } = await mount('#seed=ABCD-EFGH&d=easy&n=1&sol=1');
-  const expected = makeBookletCode({ seed: 'ABCD-EFGH', level: 'easy', count: 1, withSolutions: true });
+  const expected = code('ABCD-EFGH', counts(1), true, true);
 
   assert.equal(codeValue(document), expected, 'der Code aus dem Link wird nicht angezeigt');
   assert.match(info(document).textContent, /Heft-Code aus dem Link übernommen/);
@@ -150,7 +167,7 @@ test('Ein Link mit Heft-Code wird übernommen', async () => {
 
 test('Alte Links mit beliebigem Seed funktionieren weiter', async () => {
   const { document } = await mount('#seed=TEST&d=easy&n=1');
-  const expected = makeBookletCode({ seed: 'TEST', level: 'easy', count: 1, withSolutions: true });
+  const expected = code('TEST', counts(1), true, true);
 
   // Nicht standardisierte Seeds werden im Code kodiert, bleiben aber erhalten.
   assert.match(expected, /^~/);
@@ -163,31 +180,24 @@ test('Alte Links mit beliebigem Seed funktionieren weiter', async () => {
   assert.equal(codeValue(document), expected, 'der alte Seed ging beim Erzeugen verloren');
 });
 
-test('Ein Heft-Code lädt dasselbe Heft', async () => {
+test('Ein Heft-Code lädt dasselbe Heft – inklusive gemischter Stufen', async () => {
   const { document, window } = await mount();
-  const code = makeBookletCode({
-    seed: 'ABCD-EFGH',
-    level: 'medium',
-    count: 2,
-    withSolutions: false,
-  });
+  const mixed = code('ABCD-EFGH', counts(2, 1, 0, 0), false, false);
 
   const input = document.getElementById('loadCodeInput');
-  input.value = code;
+  input.value = mixed;
   document.getElementById('loadBtn').click();
 
   const generateBtn = document.getElementById('generateBtn');
   await waitFor(() => !generateBtn.disabled);
 
-  assert.equal(codeValue(document), code);
-  assert.equal(document.getElementById('countInput').value, '2');
+  assert.equal(codeValue(document), mixed);
+  assert.equal(document.querySelector('#levelCounts input[data-level="easy"]').value, '2');
+  assert.equal(document.querySelector('#levelCounts input[data-level="medium"]').value, '1');
   assert.equal(document.getElementById('withSolutions').checked, false);
-  assert.equal(
-    document.getElementById('difficulty').querySelector('button[aria-pressed="true"]')?.dataset.level,
-    'medium',
-  );
+  assert.equal(document.getElementById('withRules').checked, false);
   assert.match(window.location.hash, /seed=ABCD-EFGH/);
-  assert.match(info(document).textContent, /Code ABCD-EFGH.M02N/);
+  assert.match(info(document).textContent, /Code ABCD-EFGH\.02010000NK/);
 });
 
 test('Ein ungültiger Heft-Code wird abgelehnt', async () => {
@@ -202,8 +212,8 @@ test('Ein ungültiger Heft-Code wird abgelehnt', async () => {
   assert.equal(document.getElementById('generateBtn').disabled, false);
 });
 
-test('«Heft erzeugen» baut A4-Bögen mit Faltmarke und vergibt einen Code', async () => {
-  const { document, window } = await mount('#seed=ABCD-EFGH&d=easy&n=1');
+test('«Heft erzeugen» baut A4-Bögen mit Titel, Faltmarke und Code', async () => {
+  const { document, window } = await mount('#seed=ABCD-EFGH&d=easy&n=1&rules=0');
 
   const generateBtn = document.getElementById('generateBtn');
   generateBtn.click();
@@ -225,23 +235,28 @@ test('«Heft erzeugen» baut A4-Bögen mit Faltmarke und vergibt einen Code', as
   assert.equal(sheets.querySelectorAll('.marke--falt').length, 2);
   assert.equal(sheets.querySelectorAll('.marke--schnitt').length, 0, 'es gibt noch Schnittmarken');
 
-  // Die Vorschau zeigt zwei Rätsel bzw. ein Rätsel mit Lösung.
+  // Titelblatt und (hier abgeschaltete) Regelseite.
+  assert.equal(sheets.querySelectorAll('.cover').length, 1);
+  assert.equal(sheets.querySelector('.cover__title').textContent, 'Brücken-Rätsel');
+  assert.equal(sheets.querySelectorAll('.regeln').length, 0);
+
+  // Die Vorschau zeigt das Rätsel und seine Lösung.
   assert.equal(sheets.querySelectorAll('.mini').length, 2);
 
-  const expected = makeBookletCode({ seed: 'ABCD-EFGH', level: 'easy', count: 1, withSolutions: true });
+  const expected = code('ABCD-EFGH', counts(1), true, false);
   assert.equal(codeValue(document), expected);
   assert.equal(document.getElementById('copyCodeBtn').disabled, false);
   assert.equal(document.getElementById('copyBtn').disabled, false);
   assert.equal(document.getElementById('printBtn').disabled, false);
 
-  // Jede Seite trägt ein Rätsel oder den Leer-Hinweis.
   const summary = info(document);
-  assert.match(summary.textContent, /^1 Rätsel · \d+ Inseln · Ziel „Leicht"/);
+  assert.match(summary.textContent, /^1 Rätsel \(1 Leicht\)/);
+  assert.match(summary.textContent, /gemessen Ø \d+\.\d{2} \([01]\/1 im Zielband\)/);
   assert.match(summary.textContent, /4 Seiten A5/);
   assert.match(summary.textContent, /1 A4-Bogen beidseitig/);
   assert.match(summary.textContent, new RegExp(`Code ${expected}`));
 
-  assert.match(window.location.hash, /(^#|&)d=easy(&|$)/);
+  assert.match(window.location.hash, /(^#|&)e=1(&|$)/);
   assert.equal(window.location.hash.includes('per='), false, 'die Adresse enthält noch «per»');
   assert.equal(generateBtn.textContent.includes('Heft erzeugen'), true);
 });
@@ -258,8 +273,9 @@ test('Jedes neu erzeugte Heft erhält einen neuen Code', async () => {
   await waitFor(() => !generateBtn.disabled);
   const second = codeValue(document);
 
-  assert.match(first, /^[A-Z2-9]{4}-[A-Z2-9]{4}\.[EMHX][0-9A-Z]{2}[SN]$/);
-  assert.match(second, /^[A-Z2-9]{4}-[A-Z2-9]{4}\.[EMHX][0-9A-Z]{2}[SN]$/);
+  const pattern = /^[A-Z2-9]{4}-[A-Z2-9]{4}\.[0-9A-Z]{8}[SN][RK]$/;
+  assert.match(first, pattern);
+  assert.match(second, pattern);
   assert.notEqual(second, first, 'beim zweiten Erzeugen wurde derselbe Code vergeben');
 });
 
@@ -282,25 +298,58 @@ test('«Drucken», «Code» und «Link» arbeiten nach der Erzeugung', async () 
   assert.equal(info(document).textContent, 'Link in die Zwischenablage kopiert.');
 });
 
-test('Die Bögen stehen in Heft-Reihenfolge', async () => {
-  const { document } = await mount('#seed=ABCD-EFGH&d=easy&n=2');
+test('Die Bögen stehen in Heft-Reihenfolge – Titel zuerst', async () => {
+  const { document } = await mount('#seed=ABCD-EFGH&d=easy&n=2&rules=1');
 
   const generateBtn = document.getElementById('generateBtn');
   generateBtn.click();
   await waitFor(() => !generateBtn.disabled);
 
-  // Zwei Rätsel + zwei Lösungsseiten = vier Seiten = ein Bogen.
+  // Titel + Regeln + zwei Rätsel + zwei Lösungen = sechs Seiten auf zwei Bögen.
   const boegen = document.getElementById('sheets').querySelectorAll('.bogen');
-  assert.equal(boegen.length, 2, 'Vorder- und Rückseite');
+  assert.equal(boegen.length, 4, 'zwei Bögen mit je Vorder- und Rückseite');
 
-  const seiten = (bogen) => bogen.querySelectorAll('.seite__nr').map((nr) => nr.textContent);
-  assert.deepEqual(seiten(boegen[0]), ['S. 4', 'S. 1'], 'Vorderseite: hinten links, Titel rechts');
-  assert.deepEqual(seiten(boegen[1]), ['S. 2', 'S. 3'], 'Rückseite: die beiden Innenseiten');
+  const seiten = (bogen) =>
+    bogen
+      .querySelectorAll('.seite')
+      .map((seite) => seite.querySelector('.seite__nr')?.textContent ?? null);
+  assert.deepEqual(seiten(boegen[0]), [null, 'S. 1'], 'Vorderseite: leere Seite links, Titel rechts');
+  assert.deepEqual(seiten(boegen[1]), ['S. 2', null], 'Rückseite: Regeln und leere Seite');
+  assert.deepEqual(seiten(boegen[2]), ['S. 6', 'S. 3'], 'zweiter Bogen aussen');
+  assert.deepEqual(seiten(boegen[3]), ['S. 4', 'S. 5'], 'zweiter Bogen innen');
+
+  // Auf der Titelseite steht der Titel, auf Seite 2 die Regeln.
+  assert.equal(boegen[0].querySelector('.cover__title')?.textContent, 'Brücken-Rätsel');
+  assert.equal(boegen[1].querySelectorAll('.regeln').length, 1);
+});
+
+test('Gemischte Schwierigkeiten werden in der richtigen Reihenfolge erzeugt', async () => {
+  const { document } = await mount('#seed=ABCD-EFGH&e=2&m=1&sol=0&rules=0');
+
+  const generateBtn = document.getElementById('generateBtn');
+  generateBtn.click();
+  await waitFor(() => !generateBtn.disabled);
+
+  // Die Reihenfolge zählt in Leserichtung, nicht in DOM-Reihenfolge der
+  // Druckbögen: Seite 2 und 3 sind leicht, Seite 4 ist mittel.
+  const seiten = document.getElementById('sheets').querySelectorAll('.seite');
+  const levels = seiten
+    .map((seite) => ({
+      no: Number(seite.querySelector('.seite__nr')?.textContent.replace(/\D/g, '') ?? 0),
+      level: seite.querySelector('.mini')?.dataset.level,
+    }))
+    .filter((entry) => entry.level)
+    .sort((a, b) => a.no - b.no)
+    .map((entry) => entry.level);
+  assert.equal(levels.length, 3);
+  assert.deepEqual(levels, ['easy', 'easy', 'medium']);
+  assert.match(info(document).textContent, /2 Leicht · 1 Mittel/);
+  assert.equal(codeValue(document), code('ABCD-EFGH', counts(2, 1, 0, 0), false, false));
 });
 
 test('Ein Link ohne Lösungen reproduziert das Heft ohne Lösungsseiten', async () => {
-  const { document, window } = await mount('#seed=ABCD-EFGH&d=easy&n=1&sol=0');
-  const expected = makeBookletCode({ seed: 'ABCD-EFGH', level: 'easy', count: 1, withSolutions: false });
+  const { document, window } = await mount('#seed=ABCD-EFGH&d=easy&n=1&sol=0&rules=0');
+  const expected = code('ABCD-EFGH', counts(1), false, false);
 
   assert.equal(document.getElementById('withSolutions').checked, false);
   assert.equal(codeValue(document), expected);
@@ -313,28 +362,42 @@ test('Ein Link ohne Lösungen reproduziert das Heft ohne Lösungsseiten', async 
   assert.match(window.location.hash, /sol=0/);
 });
 
-test('Lösungen lassen sich abwählen und wieder anhängen', async () => {
-  const { document } = await mount();
+test('Lösungen und Regeln lassen sich abwählen und wieder anhängen', async () => {
+  const { document } = await mount('#seed=ABCD-EFGH&d=easy&n=1');
 
   const generateBtn = document.getElementById('generateBtn');
   generateBtn.click();
   await waitFor(() => !generateBtn.disabled);
 
-  const miniCount = () => document.getElementById('sheets').querySelectorAll('.mini').length;
-  const checkbox = document.getElementById('withSolutions');
-  assert.equal(checkbox.checked, true, 'die Lösungen sind standardmässig angehängt');
-  assert.equal(miniCount(), 2, 'Rätsel und Lösung sollten gesetzt sein');
-  assert.equal(info(document).textContent.includes('Lösungsseiten'), true);
-  assert.match(codeValue(document), /S$/);
+  const count = (selector) => document.getElementById('sheets').querySelectorAll(selector).length;
+  const solutionsBox = document.getElementById('withSolutions');
+  const rulesBox = document.getElementById('withRules');
 
-  checkbox.checked = false;
-  checkbox.dispatchEvent(makeEvent('change', checkbox));
-  assert.equal(miniCount(), 1, 'die Lösungsseite wurde nicht entfernt');
-  assert.equal(info(document).textContent.includes('Lösungsseiten'), false);
-  assert.match(codeValue(document), /N$/);
+  assert.equal(solutionsBox.checked, true, 'die Lösungen sind standardmässig angehängt');
+  assert.equal(rulesBox.checked, true, 'die Regeln sind standardmässig dabei');
+  assert.equal(count('.mini'), 2, 'Rätsel und Lösung sollten gesetzt sein');
+  assert.equal(count('.cover'), 1);
+  assert.equal(count('.regeln'), 1);
+  assert.equal(info(document).textContent.includes('Lösungsseite'), true);
+  assert.match(codeValue(document), /SR$/);
 
-  checkbox.checked = true;
-  checkbox.dispatchEvent(makeEvent('change', checkbox));
-  assert.equal(miniCount(), 2, 'die Lösungsseite kam nicht zurück');
-  assert.match(codeValue(document), /S$/);
+  solutionsBox.checked = false;
+  solutionsBox.dispatchEvent(makeEvent('change', solutionsBox));
+  assert.equal(count('.mini'), 1, 'die Lösungsseite wurde nicht entfernt');
+  assert.equal(info(document).textContent.includes('Lösungsseite'), false);
+  assert.match(codeValue(document), /NR$/);
+
+  rulesBox.checked = false;
+  rulesBox.dispatchEvent(makeEvent('change', rulesBox));
+  assert.equal(count('.regeln'), 0, 'die Regelseite wurde nicht entfernt');
+  assert.equal(count('.cover'), 1, 'der Titel muss bleiben');
+  assert.match(codeValue(document), /NK$/);
+
+  solutionsBox.checked = true;
+  solutionsBox.dispatchEvent(makeEvent('change', solutionsBox));
+  rulesBox.checked = true;
+  rulesBox.dispatchEvent(makeEvent('change', rulesBox));
+  assert.equal(count('.mini'), 2, 'die Lösungsseite kam nicht zurück');
+  assert.equal(count('.regeln'), 1, 'die Regelseite kam nicht zurück');
+  assert.match(codeValue(document), /SR$/);
 });

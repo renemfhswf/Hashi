@@ -17,9 +17,8 @@ import { makeBookletCode, parseBookletCode } from './booklet-code.js';
 const $ = (id) => document.getElementById(id);
 
 const ui = {
-  difficulty: $('difficulty'),
-  count: $('count'),
-  countInput: $('countInput'),
+  levelCounts: $('levelCounts'),
+  countTotal: $('countTotal'),
   codeInput: $('codeInput'),
   copyCodeBtn: $('copyCodeBtn'),
   copyBtn: $('copyBtn'),
@@ -28,6 +27,7 @@ const ui = {
   loadBtn: $('loadBtn'),
   loadInfo: $('loadInfo'),
   withSolutions: $('withSolutions'),
+  withRules: $('withRules'),
   generateBtn: $('generateBtn'),
   printBtn: $('printBtn'),
   sheets: $('sheets'),
@@ -59,9 +59,14 @@ const LABEL_TO_ID = Object.fromEntries(
   Object.values(DIFFICULTIES).map((d) => [d.label.toLowerCase(), d.id]),
 );
 
+/** Kurze Schlüssel für die Rätselzahlen in der Adresse. */
+const HASH_KEY = { easy: 'e', medium: 'm', hard: 'h', expert: 'x' };
+
 const state = {
-  level: 'medium', // gewünschte Schwierigkeitsstufe (Zielband)
-  count: 8,
+  // Gewünschte Anzahl Rätsel je Schwierigkeitsstufe. Ein Heft darf mehrere
+  // Stufen mischen – die Reihenfolge im Heft ist leicht → mittel → schwer →
+  // experte.
+  counts: { easy: 0, medium: 8, hard: 0, expert: 0 },
   // Seed für die nächste Erzeugung. Er kommt aus einem Link oder einem
   // geladenen Heft-Code; null bedeutet: beim Erzeugen neu würfeln.
   seed: null,
@@ -70,8 +75,14 @@ const state = {
   // eindeutig dem sichtbaren Heft zugeordnet.
   booklet: null,
   withSolutions: true,
-  format: null, // Raster des Hefts (nach dem ersten Rätsel eingefroren)
-  islands: null, // ausgehandelte Inselzahl (null = noch nicht bestimmt)
+  withRules: true,
+  // Raster, nach dem die Zellgrösse im ganzen Heft berechnet wird. Es ist so
+  // gross wie das grösste erzeugte Rätsel – dadurch sind alle Inseln im Heft
+  // exakt gleich gross und jedes Rätsel passt auf eine A5-Seite.
+  displayFormat: null,
+  // Ausgehandelte Inselzahl je Stufe (die Stufen brauchen unterschiedliche
+  // Dichten, deshalb wird pro Stufe neu verhandelt).
+  islandsByLevel: Object.create(null),
   puzzles: [],
 };
 
@@ -85,7 +96,7 @@ const state = {
  * Sie ergibt sich aus der Schwierigkeitsstufe: die Kalibrierung kennt je
  * Inselzahl den tatsächlich erreichbaren Schwierigkeitsbereich.
  */
-function islandCount(level = state.level) {
+function islandCount(level) {
   const max = maxIslandsFor(level, CALIBRATION) || 40;
   return Math.max(MIN_ISLANDS, Math.min(max, MAX_ISLANDS));
 }
@@ -94,7 +105,7 @@ function islandCount(level = state.level) {
  * Startwert für die Inselzahl: die stufentypische Dichte auf einer
  * A5-Seite. Dieser Wert trifft das Band erfahrungsgemäss zuverlässig.
  */
-function densityIslands(level = state.level) {
+function densityIslands(level) {
   const cap = Math.floor(
     (MAX_COLS * MAX_COLS) / (CELLS_PER_ISLAND[level] || 10),
   );
@@ -168,7 +179,7 @@ function negotiateIslands(level) {
 /**
  * Erzeugt ein einzelnes Rätsel.
  *
- * `state.level` ist die gewünschte Schwierigkeitsstufe. Der Generator
+ * `level` ist die gewünschte Schwierigkeitsstufe. Der Generator
  * sucht dafür ein Raster, auf dem das Rätsel *gemessen* in das Band der
  * Stufe fällt. Die Inselzahl allein legt die Schwierigkeit nämlich nicht
  * fest – entscheidend ist die Dichte des Brettes.
@@ -178,37 +189,23 @@ function negotiateIslands(level) {
  */
 function makePuzzle(index, level) {
   const seed = `${state.seed}-${index + 1}`;
-  // Die Inselzahl wird einmal für das ganze Heft ausgehandelt.
-  if (state.islands == null) state.islands = negotiateIslands(level);
-  const islands = state.islands;
-  const format = state.format ?? BOOKLET_FORMAT;
+  // Die Inselzahl wird pro Stufe einmal ausgehandelt: jede Stufe braucht eine
+  // andere Dichte, um ihr Zielband zu treffen.
+  if (state.islandsByLevel[level] == null) {
+    state.islandsByLevel[level] = negotiateIslands(level);
+  }
+  const islands = state.islandsByLevel[level];
   const options = {
     difficulty: level,
     seed,
     islands,
-    format,
+    format: BOOKLET_FORMAT,
     keep: 1,
     target: level,
     // Das Raster darf nicht so weit werden, dass die Seite unlesbar wird.
     maxGridFactor: (MAX_COLS * MAX_COLS) / Math.max(1, islands),
-    // Ab dem zweiten Rätsel steht das Raster fest – so bleiben alle Knoten
-    // im Heft exakt gleich gross.
-    gridLock: state.format ?? null,
   };
-  let puzzle = generatePuzzle(options);
-  // Notfall: im festen Raster ist das Wachstum gescheitert (der Generator
-  // liefert dann ein viel kleineres Ersatzrätsel). Dann lieber ein anderes
-  // Raster als ein zu leichtes Rätsel.
-  if (puzzle.islands.length !== islands && options.gridLock) {
-    puzzle = generatePuzzle({ ...options, gridLock: null });
-  }
-  if (!state.format) {
-    state.format = {
-      ...BOOKLET_FORMAT,
-      cols: puzzle.cols,
-      rows: puzzle.rows,
-    };
-  }
+  const puzzle = generatePuzzle(options);
   const board = buildBoard(
     puzzle.islands.map((isl) => ({ id: isl.id, r: isl.r, c: isl.c, num: isl.num })),
     puzzle.cols,
@@ -230,27 +227,27 @@ function makePuzzle(index, level) {
 function miniPuzzle(puzzle, index, { solution = false } = {}) {
   const article = document.createElement('article');
   article.className = 'mini';
+  article.dataset.level = puzzle.difficulty;
 
-  // Massgeblich ist das eingefrorene Heft-Raster, nicht das (nach dem
-  // Beschneiden evtl. kleinere) Raster des einzelnen Rätsels. Dadurch
-  // haben alle Knoten im Heft exakt dieselbe Grösse.
-  const cellMm = cellSizeMm(state.format ?? puzzle);
+  // Massgeblich ist das Heft-Raster (das grösste erzeugte Rätsel), nicht das
+  // einzelne – dadurch haben alle Knoten im Heft exakt dieselbe Grösse.
+  const cellMm = cellSizeMm(state.displayFormat ?? puzzle);
   const widthMm = (puzzle.cols + 2 * SVG_VIEW_PAD) * cellMm;
   const heightMm = (puzzle.rows + 2 * SVG_VIEW_PAD) * cellMm;
 
   const board = document.createElement('div');
   board.className = 'mini__board';
   // Die Knotengrösse richtet sich nach der Rasterzelle – so bleibt das
-  // Heft bei jeder Rasterweite druckbar und einheitlich. Auf Papier sind
-  // die Knoten etwas grösser als am Bildschirm, damit die Zahlen lesbar
-  // bleiben.
+  // Heft bei jeder Rasterweite druckbar und einheitlich. Die Inseln sind
+  // bewusst gross und die Ränder dünn: gedruckt zählt die Lesbarkeit der
+  // Zahlen mehr als eine kräftige Kontur.
   const options = {
     cellMm,
-    islandRadius: cellMm * 0.4,
-    fontSize: cellMm * 0.5,
+    islandRadius: cellMm * 0.45,
+    fontSize: cellMm * 0.52,
     bridgeWidth: cellMm * 0.08,
     bridgeOffset: cellMm * 0.09,
-    islandStrokeWidth: cellMm * 0.05,
+    islandStrokeWidth: cellMm * 0.03,
     // Hilfsraster: im Druck deutlich kräftiger als am Bildschirm, sonst
     // verschwindet die dünne Punktlinie im Papierweiß.
     gridColor: '#6b7280',
@@ -293,9 +290,75 @@ function miniPuzzle(puzzle, index, { solution = false } = {}) {
 }
 
 /**
+ * Baut die Titelseite.
+ *
+ * Der Titel ist bewusst exakt „Brücken-Rätsel". Darunter bleibt eine grosse
+ * freie Fläche, die nach dem Druck von Hand ausgemalt werden kann.
+ */
+function buildCoverPage() {
+  const wrap = document.createElement('div');
+  wrap.className = 'cover';
+
+  const kicker = document.createElement('p');
+  kicker.className = 'cover__kicker';
+  kicker.textContent = 'Hashi';
+
+  const title = document.createElement('h1');
+  title.className = 'cover__title';
+  title.textContent = 'Brücken-Rätsel';
+
+  const sub = document.createElement('p');
+  sub.className = 'cover__sub';
+  sub.textContent = 'Verbinde die Inseln – mit höchstens zwei Brücken.';
+
+  const drawing = document.createElement('div');
+  drawing.className = 'cover__drawing';
+  const hint = document.createElement('span');
+  hint.className = 'cover__hint';
+  hint.textContent = 'Platz für dein Bild';
+  drawing.appendChild(hint);
+
+  wrap.append(kicker, title, sub, drawing);
+  return wrap;
+}
+
+/** Baut die optionale Spielregel-Seite. */
+function buildRulesPage() {
+  const wrap = document.createElement('div');
+  wrap.className = 'regeln';
+
+  const title = document.createElement('h2');
+  title.className = 'regeln__title';
+  title.textContent = 'Spielregeln';
+
+  const list = document.createElement('ol');
+  list.className = 'regeln__list';
+  const rules = [
+    'Verbinde alle Inseln mit geraden Brücken – waagerecht oder senkrecht.',
+    'Die Zahl in einer Insel sagt, wie viele Brücken dort ankommen.',
+    'Zwischen zwei Inseln sind höchstens zwei Brücken erlaubt.',
+    'Brücken dürfen sich nicht kreuzen und nicht über Inseln führen.',
+    'Am Ende müssen alle Inseln über Brücken miteinander verbunden sein.',
+  ];
+  for (const text of rules) {
+    const item = document.createElement('li');
+    item.textContent = text;
+    list.appendChild(item);
+  }
+
+  const tip = document.createElement('p');
+  tip.className = 'regeln__tip';
+  tip.textContent =
+    'Tipp: Beginne bei Inseln mit 1 oder 8 – dort ist die Zahl der Brücken eindeutig.';
+
+  wrap.append(title, list, tip);
+  return wrap;
+}
+
+/**
  * Erzeugt eine A5-Seite mit dem übergebenen Rätsel.
  *
- * `page` ist ein Eintrag der Seitenliste (`{ no, puzzles, solution,
+ * `page` ist ein Eintrag der Seitenliste (`{ no, kind, puzzles, solution,
  * firstIndex }`) oder `null` für eine leere Seite.
  */
 function buildPage(page) {
@@ -316,6 +379,18 @@ function buildPage(page) {
   nr.className = 'seite__nr';
   nr.textContent = `S. ${page.no}`;
   seite.appendChild(nr);
+
+  if (page.kind === 'cover') {
+    seite.classList.add('seite--cover');
+    seite.appendChild(buildCoverPage());
+    return seite;
+  }
+
+  if (page.kind === 'rules') {
+    seite.classList.add('seite--regeln');
+    seite.appendChild(buildRulesPage());
+    return seite;
+  }
 
   const grid = document.createElement('div');
   grid.className = 'seite__grid';
@@ -391,21 +466,28 @@ function buildSheetElement(sheet, side) {
 }
 
 /**
- * Seitenliste des Hefts in Leserichtung: erst die Rätsel, danach die
- * Lösungen. Jede Seite kennt ihre Nummer und den Startindex der Rätsel.
+ * Seitenliste des Hefts in Leserichtung: Titel, optionale Regeln, die
+ * Rätsel, danach die Lösungen. Jede Seite kennt ihre Nummer und den
+ * Startindex der Rätsel.
  */
 function bookletPages(pages) {
   const withSolutions = state.booklet?.withSolutions ?? state.withSolutions;
+  const withRules = state.booklet?.withRules ?? state.withRules;
   const out = [];
+  const add = (page) => out.push({ no: out.length + 1, ...page });
+
+  add({ kind: 'cover' });
+  if (withRules) add({ kind: 'rules' });
+
   let puzzleIndex = 0;
   for (const page of pages) {
-    out.push({ no: out.length + 1, puzzles: page, solution: false, firstIndex: puzzleIndex });
+    add({ kind: 'puzzle', puzzles: page, solution: false, firstIndex: puzzleIndex });
     puzzleIndex += page.length;
   }
   if (withSolutions) {
     puzzleIndex = 0;
     for (const page of pages) {
-      out.push({ no: out.length + 1, puzzles: page, solution: true, firstIndex: puzzleIndex });
+      add({ kind: 'solution', puzzles: page, solution: true, firstIndex: puzzleIndex });
       puzzleIndex += page.length;
     }
   }
@@ -417,9 +499,9 @@ function pendingBooklet() {
   if (state.seed != null) {
     return {
       seed: state.seed,
-      level: state.level,
-      count: state.count,
+      counts: { ...state.counts },
       withSolutions: state.withSolutions,
+      withRules: state.withRules,
     };
   }
   return state.booklet;
@@ -487,33 +569,55 @@ function render() {
   // Für die Zusammenfassung zählt das angezeigte Heft – nicht eine
   // eventuell schon geänderte Einstellung.
   const shown = state.booklet;
-  const shownLevel = shown?.level ?? state.level;
+  const shownCounts = shown?.counts ?? state.counts;
   const withSolutions = shown?.withSolutions ?? state.withSolutions;
-  const target = DIFFICULTIES[shownLevel]?.label ?? shownLevel;
-  const band = LEVEL_BANDS[shownLevel] ?? [0, 1];
-  const imBand = puzzles.filter(
-    (p) => p.difficultyScore >= band[0] && p.difficultyScore <= band[1],
-  ).length;
+  const withRules = shown?.withRules ?? state.withRules;
+  const imBand = puzzles.filter((p) => {
+    const band = LEVEL_BANDS[p.difficulty] ?? [0, 1];
+    return p.difficultyScore >= band[0] && p.difficultyScore <= band[1];
+  }).length;
 
-  // Ist das Ziel mit dieser Inselzahl überhaupt erreichbar?
-  // Entscheidend ist, ob sich die Bänder überschneiden.
-  const count = state.islands ?? islandCount(shownLevel);
-  const range = achievableRange(CALIBRATION.buckets[bucketFor(count)]);
-  const erreichbar = band[0] <= range[1] && band[1] >= range[0];
-  const hinweis = erreichbar
-    ? ''
-    : ` · Ziel „${target}" ist bei ${count} Inseln nicht erreichbar ` +
-      `(möglich ist ${range[0].toFixed(2)}–${range[1].toFixed(2)})`;
+  const islands = puzzles.map((p) => p.islands.length);
+  const minIslands = islands.length ? Math.min(...islands) : 0;
+  const maxIslands = islands.length ? Math.max(...islands) : 0;
+  const inselText =
+    minIslands === maxIslands ? `${minIslands} Inseln` : `${minIslands}–${maxIslands} Inseln`;
+
+  // Ist eines der Ziele mit der ausgehandelten Inselzahl überhaupt
+  // erreichbar? Entscheidend ist, ob sich die Bänder überschneiden.
+  const shownIslands = shown?.islands ?? state.islandsByLevel;
+  const hinweise = [];
+  for (const id of DIFFICULTY_IDS) {
+    if (!(shownCounts[id] > 0)) continue;
+    const count = shownIslands[id];
+    if (!count) continue;
+    const range = achievableRange(CALIBRATION.buckets[bucketFor(count)]);
+    const band = LEVEL_BANDS[id] ?? [0, 1];
+    if (band[0] > range[1] || band[1] < range[0]) {
+      hinweise.push(
+        `„${DIFFICULTIES[id].label}" ist bei ${count} Inseln nicht erreichbar ` +
+          `(möglich ist ${range[0].toFixed(2)}–${range[1].toFixed(2)})`,
+      );
+    }
+  }
+  const hinweis = hinweise.length ? ` · ${hinweise.join(' · ')}` : '';
 
   const teile = [
-    `${puzzles.length} Rätsel`,
-    `${puzzles[0]?.islands.length ?? count} Inseln`,
-    `Ziel „${target}"`,
+    `${puzzles.length} Rätsel (${breakdown(shownCounts)})`,
+    inselText,
     `gemessen Ø ${avgDifficulty.toFixed(2)} (${imBand}/${puzzles.length} im Zielband)`,
-    `${pages.length} Rätselseiten` + (withSolutions ? ` + ${pages.length} Lösungsseiten` : ''),
+    `${pages.length} ${pages.length === 1 ? 'Rätselseite' : 'Rätselseiten'}` +
+      (withSolutions
+        ? ` + ${pages.length} ${pages.length === 1 ? 'Lösungsseite' : 'Lösungsseiten'}`
+        : '') +
+      (withRules ? ' + Regeln' : '') +
+      ' + Titel',
   ];
-  if (blank) teile.push(`${blank} leere Seiten`);
-  teile.push(`${pageCount} Seiten A5`, `${sheets.length} A4-Bogen beidseitig`);
+  if (blank) teile.push(`${blank} ${blank === 1 ? 'leere Seite' : 'leere Seiten'}`);
+  teile.push(
+    `${pageCount} Seiten A5`,
+    `${sheets.length} ${sheets.length === 1 ? 'A4-Bogen' : 'A4-Bögen'} beidseitig`,
+  );
 
   const code = codeFor(state.booklet);
   if (code) teile.push(`Code ${code}`);
@@ -521,6 +625,19 @@ function render() {
   ui.info.textContent = teile.join(' · ') + hinweis;
 
   fitPreview();
+}
+
+/** Summe der Rätsel über alle Stufen. */
+function totalOf(counts) {
+  return DIFFICULTY_IDS.reduce((sum, id) => sum + (counts[id] ?? 0), 0);
+}
+
+/** Lesbare Aufschlüsselung, z. B. „10 Leicht · 12 Mittel". */
+function breakdown(counts) {
+  const parts = DIFFICULTY_IDS.filter((id) => (counts[id] ?? 0) > 0).map(
+    (id) => `${counts[id]} ${DIFFICULTIES[id].label}`,
+  );
+  return parts.length ? parts.join(' · ') : 'keine';
 }
 
 /**
@@ -542,35 +659,44 @@ function fitPreview() {
  * Bedienung
  * ------------------------------------------------------------------ */
 
+/** Schreibt die Zählwerte in die Eingabefelder und aktualisiert die Summe. */
 function syncGroups() {
-  for (const button of ui.difficulty.querySelectorAll('button')) {
-    button.setAttribute('aria-pressed', String(button.dataset.level === state.level));
+  for (const input of ui.levelCounts.querySelectorAll('input[data-level]')) {
+    input.value = String(state.counts[input.dataset.level] ?? 0);
   }
-  for (const button of ui.count.querySelectorAll('button')) {
-    button.setAttribute('aria-pressed', String(Number(button.dataset.count) === state.count));
-  }
+  ui.countTotal.textContent = `Gesamt: ${totalOf(state.counts)} Rätsel`;
 }
 
 /** Sperrt die Einstellungen, solange ein Heft erzeugt wird. */
 function setSettingsDisabled(disabled) {
-  for (const button of ui.difficulty.querySelectorAll('button')) button.disabled = disabled;
-  for (const button of ui.count.querySelectorAll('button')) button.disabled = disabled;
-  ui.countInput.disabled = disabled;
+  for (const input of ui.levelCounts.querySelectorAll('input[data-level]')) {
+    input.disabled = disabled;
+  }
   ui.withSolutions.disabled = disabled;
+  ui.withRules.disabled = disabled;
 }
 
 function updateHash() {
   const data = pendingBooklet() ?? {
     seed: null,
-    level: state.level,
-    count: state.count,
+    counts: state.counts,
     withSolutions: state.withSolutions,
+    withRules: state.withRules,
   };
   const params = new URLSearchParams();
   if (data.seed) params.set('seed', data.seed);
-  params.set('d', data.level);
-  params.set('n', String(data.count));
+  let wroteCount = false;
+  for (const id of DIFFICULTY_IDS) {
+    const n = data.counts?.[id] ?? 0;
+    if (n > 0) {
+      params.set(HASH_KEY[id], String(n));
+      wroteCount = true;
+    }
+  }
+  // Auch ein (vorübergehend) leeres Heft bleibt so in der Adresse erhalten.
+  if (!wroteCount) params.set('e', '0');
   params.set('sol', data.withSolutions ? '1' : '0');
+  params.set('rules', data.withRules ? '1' : '0');
   const hash = `#${params.toString()}`;
   if (window.location.hash !== hash) history.replaceState(null, '', hash);
 }
@@ -579,15 +705,33 @@ function readHash() {
   const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
   const out = {};
   const seed = params.get('seed');
-  const n = Number(params.get('n'));
   if (seed) out.seed = seed;
 
-  const d = (params.get('d') || '').trim().toLowerCase();
-  if (DIFFICULTIES[d]) out.level = d;
-  else if (LABEL_TO_ID[d]) out.level = LABEL_TO_ID[d];
+  // Neues Format: eine Zahl je Stufe (e/m/h/x).
+  const counts = { easy: 0, medium: 0, hard: 0, expert: 0 };
+  let hasCounts = false;
+  for (const id of DIFFICULTY_IDS) {
+    const raw = params.get(HASH_KEY[id]);
+    if (raw == null) continue;
+    hasCounts = true;
+    const n = Math.round(Number(raw));
+    if (!Number.isFinite(n) || n < 0) continue;
+    counts[id] = Math.min(MAX_PUZZLES, n);
+  }
+  if (hasCounts) {
+    out.counts = counts;
+  } else {
+    // Altes Format: eine einzelne Stufe plus Gesamtzahl.
+    const n = Number(params.get('n'));
+    const d = (params.get('d') || '').trim().toLowerCase();
+    const level = DIFFICULTIES[d] ? d : LABEL_TO_ID[d];
+    if (level && Number.isFinite(n) && n >= 1 && n <= MAX_PUZZLES) {
+      out.counts = { ...counts, [level]: Math.round(n) };
+    }
+  }
 
-  if (Number.isFinite(n) && n >= 1 && n <= MAX_PUZZLES) out.count = Math.round(n);
   if (params.has('sol')) out.withSolutions = params.get('sol') === '1';
+  if (params.has('rules')) out.withRules = params.get('rules') === '1';
   return out;
 }
 
@@ -613,26 +757,26 @@ async function copyCode() {
 }
 
 /**
- * Lädt ein Heft aus einem Code. Der Code legt Seed, Schwierigkeit, Anzahl
- * und Lösungsseiten fest; danach wird das Heft direkt erzeugt.
+ * Lädt ein Heft aus einem Code. Der Code legt Seed, Rätselzahlen je Stufe,
+ * Lösungsseiten und Spielregeln fest; danach wird das Heft direkt erzeugt.
  */
 function loadCode() {
   if (ui.generateBtn.disabled) return;
   const parsed = parseBookletCode(ui.loadCodeInput.value);
   if (!parsed) {
     ui.loadInfo.textContent =
-      'Ungültiger Heft-Code. Bitte den Code vollständig eingeben, z. B. K4F9-2QXZ.M08S.';
+      'Ungültiger Heft-Code. Bitte den Code vollständig eingeben, z. B. K4F9-2QXZ.0A0C0500SR.';
     ui.loadInfo.dataset.tone = 'bad';
     return;
   }
 
   state.seed = parsed.seed;
-  state.level = parsed.level;
-  state.count = parsed.count;
+  state.counts = { ...parsed.counts };
   state.withSolutions = parsed.withSolutions;
+  state.withRules = parsed.withRules;
 
-  ui.countInput.value = String(state.count);
   ui.withSolutions.checked = state.withSolutions;
+  ui.withRules.checked = state.withRules;
   syncGroups();
   updateCodeDisplay();
   updateHash();
@@ -653,14 +797,28 @@ function generate() {
   // entsteht hier der neue Seed für dieses Heft – der Code wird also erst
   // beim Erzeugen vergeben, nicht vorher verlangt.
   const seed = state.seed ?? randomSeed();
-  state.seed = seed;
   // Die Einstellungen für dieses Heft werden beim Start festgehalten. So
   // beschreibt der erzeugte Code auch dann exakt das Heft, wenn während
   // der Erzeugung ein Schalter betätigt wird.
-  const level = state.level;
-  const total = state.count;
-  state.format = null;
-  state.islands = null;
+  const counts = { ...state.counts };
+  const total = totalOf(counts);
+  if (total < 1) {
+    ui.info.textContent =
+      'Bitte mindestens ein Rätsel wählen – die Summe aller Stufen ist 0.';
+    ui.info.dataset.dirty = 'true';
+    return;
+  }
+
+  state.seed = seed;
+  state.displayFormat = null;
+  state.islandsByLevel = Object.create(null);
+
+  // Die Rätsel werden nach Stufe gruppiert erzeugt: leicht → mittel →
+  // schwer → experte. Innerhalb einer Stufe bleibt die Reihenfolge stabil.
+  const plan = [];
+  for (const id of DIFFICULTY_IDS) {
+    for (let i = 0; i < counts[id]; i++) plan.push(id);
+  }
 
   const puzzles = [];
   let index = 0;
@@ -673,7 +831,7 @@ function generate() {
   const step = () => {
     const end = Math.min(index + 8, total);
     try {
-      for (; index < end; index++) puzzles.push(makePuzzle(index, level));
+      for (; index < end; index++) puzzles.push(makePuzzle(index, plan[index]));
     } catch (error) {
       finish();
       ui.info.textContent = `Fehler bei der Erzeugung: ${error.message}`;
@@ -684,12 +842,21 @@ function generate() {
       setTimeout(step, 0);
       return;
     }
+
+    // Zellgrösse nach dem grössten Rätsel: so bleiben alle Inseln gleich
+    // gross und jedes Rätsel passt sicher auf die Seite.
+    state.displayFormat = {
+      cols: Math.max(...puzzles.map((p) => p.cols)),
+      rows: Math.max(...puzzles.map((p) => p.rows)),
+    };
+
     state.puzzles = puzzles;
     state.booklet = {
       seed,
-      level,
-      count: total,
+      counts,
       withSolutions: state.withSolutions,
+      withRules: state.withRules,
+      islands: { ...state.islandsByLevel },
     };
     // Ab jetzt ist der Seed Teil des angezeigten Hefts; der nächste Klick
     // auf «Heft erzeugen» würfelt wieder einen neuen Code.
@@ -716,24 +883,45 @@ function generate() {
  * Start
  * ------------------------------------------------------------------ */
 
-function buildDifficultyButtons() {
+function buildCountInputs() {
   for (const id of DIFFICULTY_IDS) {
     const cfg = DIFFICULTIES[id];
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.dataset.level = id;
-    button.textContent = cfg.label;
-    button.setAttribute('aria-pressed', 'false');
-    button.title = `Gewünschte Schwierigkeit – der Generator sucht ein Raster, auf dem das Rätsel gemessen in dieses Band fällt`;
-    button.addEventListener('click', () => {
-      // Auswahl (keine Mehrfachauswahl): die Stufe ist die Zielvorgabe.
-      // Es wird bewusst NICHT neu erzeugt – erst der Knopf "Heft erzeugen".
-      state.level = id;
-      syncGroups();
-      markDirty();
-    });
-    ui.difficulty.appendChild(button);
+    const row = document.createElement('label');
+    row.className = 'level-count';
+
+    const name = document.createElement('span');
+    name.className = 'level-count__label';
+    name.textContent = cfg.label;
+
+    const input = document.createElement('input');
+    input.className = 'input level-count__input';
+    input.type = 'number';
+    input.min = '0';
+    input.max = String(MAX_PUZZLES);
+    input.step = '1';
+    input.value = String(state.counts[id] ?? 0);
+    input.dataset.level = id;
+    input.setAttribute('aria-label', `Anzahl Rätsel ${cfg.label}`);
+    input.title = `Gewünschte Anzahl Rätsel der Stufe ${cfg.label}`;
+    input.addEventListener('change', () => setLevelCount(id, input.value));
+
+    row.append(name, input);
+    ui.levelCounts.appendChild(row);
   }
+}
+
+/**
+ * Übernimmt eine eingegebene Anzahl und hält die Gesamtzahl im Rahmen.
+ * Negative Werte werden zu 0, zu grosse Werte auf den freien Rest gekürzt.
+ */
+function setLevelCount(id, raw) {
+  const others = totalOf(state.counts) - (state.counts[id] ?? 0);
+  const value = Math.round(Number(raw));
+  const max = Math.max(0, MAX_PUZZLES - others);
+  const n = Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : 0;
+  state.counts[id] = n;
+  syncGroups();
+  markDirty();
 }
 
 /** Merkt vor, dass die aktuelle Vorschau zu den Einstellungen veraltet ist. */
@@ -742,10 +930,6 @@ function markDirty() {
   // Einstellungen. Nach dem Erzeugen gehört sie zum angezeigten Heft.
   updateHash();
   updateCodeDisplay();
-  // Bei geänderten Einstellungen muss das Raster neu bestimmt werden.
-  state.format = null;
-  // Die Inselzahl wird beim Erzeugen neu ausgehandelt.
-  state.islands = null;
   if (!state.puzzles.length) return;
   ui.info.textContent =
     'Einstellungen geändert – bitte "Heft erzeugen" klicken. Dabei entsteht ein neuer Heft-Code.';
@@ -753,28 +937,19 @@ function markDirty() {
 }
 
 function setupEvents() {
-  for (const button of ui.count.querySelectorAll('button')) {
-    button.addEventListener('click', () => {
-      state.count = Number(button.dataset.count);
-      ui.countInput.value = String(state.count);
-      syncGroups();
-      markDirty();
-    });
-  }
-
-  ui.countInput.addEventListener('change', () => {
-    const value = Math.round(Number(ui.countInput.value));
-    state.count = Math.min(MAX_PUZZLES, Math.max(1, Number.isFinite(value) ? value : 1));
-    ui.countInput.value = String(state.count);
-    syncGroups();
-    markDirty();
-  });
-
   ui.withSolutions.addEventListener('change', () => {
     state.withSolutions = ui.withSolutions.checked;
-    // Die Lösungsseiten gehören zum angezeigten Heft: Der Code ändert sich
+    // Lösungsseiten gehören zum angezeigten Heft: Der Code ändert sich
     // dadurch, der Seed bleibt gleich.
     if (state.booklet) state.booklet.withSolutions = state.withSolutions;
+    if (state.puzzles.length) render();
+    updateCodeDisplay();
+    updateHash();
+  });
+
+  ui.withRules.addEventListener('change', () => {
+    state.withRules = ui.withRules.checked;
+    if (state.booklet) state.booklet.withRules = state.withRules;
     if (state.puzzles.length) render();
     updateCodeDisplay();
     updateHash();
@@ -806,12 +981,12 @@ function setupEvents() {
 }
 
 function boot() {
-  buildDifficultyButtons();
+  buildCountInputs();
 
   const fromHash = readHash();
   Object.assign(state, fromHash);
-  ui.countInput.value = String(state.count);
   ui.withSolutions.checked = state.withSolutions;
+  ui.withRules.checked = state.withRules;
 
   setupEvents();
   syncGroups();
