@@ -355,31 +355,39 @@ function buildRulesPage() {
  * Erzeugt eine A5-Seite mit dem übergebenen Rätsel.
  *
  * `page` ist ein Eintrag der Seitenliste (`{ no, kind, puzzles, solution,
- * firstIndex }`) oder `null` für eine leere Seite. Auf der letzten Heftseite
- * wird der Heft-Code als Fusszeile eingetragen.
+ * firstIndex }`) oder `null` für eine leere Seite. `backCover` markiert die
+ * Rückseite des Hefts (linke Hälfte des ersten Druckbogens). Dort steht der
+ * Heft-Code als Fusszeile – weit genug vom Papierrand entfernt, damit ihn
+ * auch Drucker mit größerem Rand zuverlässig mitdrucken.
  */
-function buildPage(page, { last = false, code = '' } = {}) {
+function buildPage(page, { backCover = false, code = '' } = {}) {
   const seite = document.createElement('div');
   seite.className = 'seite';
 
-  /** Hängt – falls dies die letzte Seite ist – den Heft-Code an. */
-  const finish = () => {
-    if (last && code) {
-      const footer = document.createElement('span');
-      footer.className = 'seite__code';
-      footer.textContent = `Heft-Code: ${code}`;
-      seite.appendChild(footer);
-    }
-    return seite;
+  /** Liefert den Heft-Code als Fusszeile – nur für die Rückseite. */
+  const footer = () => {
+    if (!backCover || !code) return null;
+    const el = document.createElement('span');
+    el.className = 'seite__code';
+    el.textContent = `Heft-Code: ${code}`;
+    return el;
   };
 
   if (!page) {
     seite.classList.add('seite--leer');
+    // Eigener Innenbereich: Der Code steht hier im normalen Textfluss am
+    // unteren Rand. Positionierte Elemente können je nach Drucker im nicht
+    // bedruckbaren Rand verschwinden; Textfluss druckt zuverlässig.
+    const inner = document.createElement('div');
+    inner.className = 'seite__blank';
     const hint = document.createElement('span');
     hint.className = 'seite__leer';
     hint.textContent = 'leer';
-    seite.appendChild(hint);
-    return finish();
+    inner.appendChild(hint);
+    const foot = footer();
+    if (foot) inner.appendChild(foot);
+    seite.appendChild(inner);
+    return seite;
   }
 
   // Seitenzahl nur in der Bildschirmvorschau – im Druck stört sie.
@@ -391,13 +399,13 @@ function buildPage(page, { last = false, code = '' } = {}) {
   if (page.kind === 'cover') {
     seite.classList.add('seite--cover');
     seite.appendChild(buildCoverPage());
-    return finish();
+    return seite;
   }
 
   if (page.kind === 'rules') {
     seite.classList.add('seite--regeln');
     seite.appendChild(buildRulesPage());
-    return finish();
+    return seite;
   }
 
   const grid = document.createElement('div');
@@ -410,7 +418,12 @@ function buildPage(page, { last = false, code = '' } = {}) {
   });
 
   seite.appendChild(grid);
-  return finish();
+
+  // Hat die Rückseite ausnahmsweise Inhalt, liegt der Code als Overlay im
+  // geschützten unteren Randbereich darüber.
+  const foot = footer();
+  if (foot) seite.appendChild(foot);
+  return seite;
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -451,10 +464,10 @@ function foldMark() {
  * Baut eine Bogenhälfte (Vorder- oder Rückseite) als A4-Querformat mit zwei
  * A5-Seiten in Heft-Reihenfolge.
  *
- * Die Seitenzahl wird auch für leere Füllseiten berechnet, damit die letzte
- * Heftseite den Heft-Code als Fusszeile bekommt.
+ * Die Rückseite des Hefts ist die linke Seite auf der Vorderseite des ersten
+ * Bogens. Nur dort wird der Heft-Code als Fusszeile eingetragen.
  */
-function buildSheetElement(sheet, side, { pageCount, code } = {}) {
+function buildSheetElement(sheet, side, { code } = {}) {
   const section = document.createElement('section');
   section.className = 'bogen';
   section.dataset.side = side;
@@ -471,17 +484,8 @@ function buildSheetElement(sheet, side, { pageCount, code } = {}) {
   // Reihenfolge: links, rechts.
   const pages = sheet[side];
   for (let i = 0; i < pages.length; i++) {
-    const page = pages[i];
-    const k = sheet.index;
-    const no =
-      side === 'front'
-        ? i === 0
-          ? pageCount - 2 * k
-          : 2 * k + 1
-        : i === 0
-          ? 2 * k + 2
-          : pageCount - 2 * k - 1;
-    paper.append(buildPage(page, { last: no === pageCount, code }));
+    const backCover = sheet.index === 0 && side === 'front' && i === 0;
+    paper.append(buildPage(pages[i], { backCover, code }));
   }
   paper.append(...foldMark());
 
@@ -578,8 +582,8 @@ function render() {
   // Bogen im Duplexdruck direkt gewendet werden.
   const druckbogen = [];
   for (const sheet of sheets) {
-    druckbogen.push(buildSheetElement(sheet, 'front', { pageCount, code }));
-    druckbogen.push(buildSheetElement(sheet, 'back', { pageCount, code }));
+    druckbogen.push(buildSheetElement(sheet, 'front', { code }));
+    druckbogen.push(buildSheetElement(sheet, 'back', { code }));
   }
 
   ui.sheets.replaceChildren(...druckbogen);

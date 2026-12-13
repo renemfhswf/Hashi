@@ -374,11 +374,16 @@ test('Der Heft-Code steht auch auf einer leeren letzten Seite', async () => {
   const footers = document.getElementById('sheets').querySelectorAll('.seite__code');
   assert.equal(footers.length, 1);
   assert.equal(footers[0].textContent, `Heft-Code: ${expected}`);
-  assert.equal(
-    footers[0].parentNode.classList.contains('seite--leer'),
-    true,
-    'der Code steht nicht auf der letzten (leeren) Seite',
-  );
+
+  const seite = footers[0].closest('.seite');
+  assert.equal(seite.classList.contains('seite--leer'), true);
+  assert.equal(footers[0].parentNode.className, 'seite__blank');
+
+  // Die Rückseite liegt links auf der Vorderseite des ersten Bogens.
+  const bogen = footers[0].closest('.bogen');
+  assert.equal(bogen, document.querySelector('.bogen'));
+  assert.equal(bogen.dataset.side, 'front');
+  assert.equal(bogen.querySelectorAll('.seite')[0], seite);
 });
 
 test('Der Heft-Code steht als Fusszeile auf der letzten Inhaltsseite', async () => {
@@ -394,10 +399,14 @@ test('Der Heft-Code steht als Fusszeile auf der letzten Inhaltsseite', async () 
   assert.equal(footers.length, 1);
   assert.equal(footers[0].textContent, `Heft-Code: ${expected}`);
 
-  const letzte = footers[0].parentNode;
+  const letzte = footers[0].closest('.seite');
   assert.equal(letzte.querySelector('.seite__nr').textContent, 'S. 4');
   assert.equal(letzte.querySelectorAll('.mini').length, 1);
   assert.equal(letzte.classList.contains('seite--leer'), false);
+
+  const bogen = footers[0].closest('.bogen');
+  assert.equal(bogen, document.querySelector('.bogen'));
+  assert.equal(bogen.querySelectorAll('.seite')[0], letzte);
 });
 
 test('Lösungen und Regeln lassen sich abwählen und wieder anhängen', async () => {
