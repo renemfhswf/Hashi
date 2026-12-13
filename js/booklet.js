@@ -313,10 +313,6 @@ function buildCoverPage() {
 
   const drawing = document.createElement('div');
   drawing.className = 'cover__drawing';
-  const hint = document.createElement('span');
-  hint.className = 'cover__hint';
-  hint.textContent = 'Platz für dein Bild';
-  drawing.appendChild(hint);
 
   wrap.append(kicker, title, sub, drawing);
   return wrap;
