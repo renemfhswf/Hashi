@@ -333,18 +333,69 @@ test('Gemischte Schwierigkeiten werden in der richtigen Reihenfolge erzeugt', as
   // Die Reihenfolge zählt in Leserichtung, nicht in DOM-Reihenfolge der
   // Druckbögen: Seite 2 und 3 sind leicht, Seite 4 ist mittel.
   const seiten = document.getElementById('sheets').querySelectorAll('.seite');
-  const levels = seiten
-    .map((seite) => ({
-      no: Number(seite.querySelector('.seite__nr')?.textContent.replace(/\D/g, '') ?? 0),
-      level: seite.querySelector('.mini')?.dataset.level,
-    }))
-    .filter((entry) => entry.level)
-    .sort((a, b) => a.no - b.no)
-    .map((entry) => entry.level);
-  assert.equal(levels.length, 3);
-  assert.deepEqual(levels, ['easy', 'easy', 'medium']);
+  const eintraege = seiten
+    .map((seite) => {
+      const level = seite.querySelector('.mini')?.dataset.level;
+      if (!level) return null;
+      const text = seite.querySelector('.mini__level')?.textContent ?? '';
+      return {
+        no: Number(seite.querySelector('.seite__nr')?.textContent.replace(/\D/g, '') ?? 0),
+        level,
+        score: Number(text.match(/\(([\d.]+)\)/)?.[1] ?? 0),
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.no - b.no);
+
+  assert.equal(eintraege.length, 3);
+  assert.deepEqual(eintraege.map((entry) => entry.level), ['easy', 'easy', 'medium']);
+
+  // Im Heft steigt die gemessene Schwierigkeit von Seite zu Seite an.
+  const scores = eintraege.map((entry) => entry.score);
+  assert.deepEqual(
+    scores,
+    [...scores].sort((a, b) => a - b),
+    'die Rätsel sind nicht aufsteigend nach Schwierigkeit sortiert',
+  );
   assert.match(info(document).textContent, /2 Leicht · 1 Mittel/);
   assert.equal(codeValue(document), code('ABCD-EFGH', counts(2, 1, 0, 0), false, false));
+});
+
+test('Die Rätsel stehen aufsteigend nach gemessener Schwierigkeit', async () => {
+  const { document } = await mount('#seed=K4F9-2QXZ&e=4&m=3&h=1&sol=0&rules=0');
+
+  const generateBtn = document.getElementById('generateBtn');
+  generateBtn.click();
+  await waitFor(() => !generateBtn.disabled);
+
+  const eintraege = [...document.querySelectorAll('.seite')]
+    .map((seite) => {
+      const label = seite.querySelector('.mini__level')?.textContent;
+      if (!label) return null;
+      return {
+        no: Number(seite.querySelector('.seite__nr')?.textContent.replace(/\D/g, '') ?? 0),
+        stufe: label.replace(/^\d+\s*·\s*/, '').replace(/\s*\(.*$/, ''),
+        score: Number(label.match(/\(([\d.]+)\)/)?.[1] ?? 0),
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.no - b.no);
+
+  assert.equal(eintraege.length, 8);
+  const scores = eintraege.map((entry) => entry.score);
+  assert.deepEqual(
+    scores,
+    [...scores].sort((a, b) => a - b),
+    'die gemessene Schwierigkeit steigt nicht durchgehend an',
+  );
+
+  const rang = { 'sehr leicht': 0, leicht: 1, mittel: 2, schwer: 3, 'sehr schwer': 4 };
+  const raenge = eintraege.map((entry) => rang[entry.stufe]);
+  assert.deepEqual(
+    raenge,
+    [...raenge].sort((a, b) => a - b),
+    'die angezeigten Stufen laufen nicht aufsteigend',
+  );
 });
 
 test('Ein Link ohne Lösungen reproduziert das Heft ohne Lösungsseiten', async () => {

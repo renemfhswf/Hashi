@@ -73,7 +73,8 @@ Die Seite [`puzzlebook.html`](puzzlebook.html) erzeugt ein ganzes Heft:
   hervortreten.
 * **Gemischte Schwierigkeiten**: Für jede Stufe lässt sich eine eigene
   Anzahl eintragen – z. B. 10 leicht, 12 mittel und 5 schwer. Die Rätsel
-  stehen im Heft in der Reihenfolge leicht → mittel → schwer → experte.
+  stehen im Heft aufsteigend nach ihrer gemessenen Schwierigkeit
+  (leicht → mittel → schwer → experte).
 * **Inseln pro Rätsel** ergeben sich automatisch aus der jeweiligen Stufe –
   gewählt wird jeweils die größtmögliche Anzahl, die den
   Schwierigkeitsgrad auf einer A5-Seite noch erfüllt (rund 30 / 46 / 65 / 100).

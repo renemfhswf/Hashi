@@ -871,6 +871,11 @@ function generate() {
       return;
     }
 
+    // Im Heft stehen die Rätsel aufsteigend nach ihrer gemessenen
+    // Schwierigkeit. Die Stufenbänder sind zusammenhängend, dadurch ergibt
+    // sich automatisch die Reihenfolge leicht → mittel → schwer → experte.
+    puzzles.sort((a, b) => (a.difficultyScore ?? 0) - (b.difficultyScore ?? 0));
+
     // Zellgrösse nach dem grössten Rätsel: so bleiben alle Inseln gleich
     // gross und jedes Rätsel passt sicher auf die Seite.
     state.displayFormat = {
